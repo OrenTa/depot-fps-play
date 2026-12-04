@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DEPOT</title>
+<style>
+  :root { --amber: #ffb43c; --amber-dim: rgba(255,180,60,0.55); --panel: rgba(10,10,8,0.45); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: Verdana, Tahoma, sans-serif; user-select: none; }
+  body.playing { cursor: none; }
+  canvas#game { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #hud.on { display: block; }
+  .panel { position: absolute; background: var(--panel); border-radius: 8px; padding: 6px 16px 8px; color: var(--amber); text-shadow: 0 0 8px rgba(255,160,40,0.6); }
+  .panel .lbl { font-size: 11px; letter-spacing: 2px; opacity: 0.8; font-weight: bold; }
+  .panel .big { font-size: 44px; font-weight: bold; line-height: 1; font-family: "Arial Black", Verdana, sans-serif; }
+  .panel .small { font-size: 20px; font-weight: bold; opacity: 0.75; margin-left: 10px; }
+  #healthPanel { left: 24px; bottom: 24px; }
+  #healthPanel.low { color: #ff4a3a; text-shadow: 0 0 10px rgba(255,40,30,0.8); }
+  #ammoPanel { right: 24px; bottom: 24px; text-align: right; }
+  #enemyPanel { right: 24px; top: 20px; padding: 4px 14px 6px; }
+  #enemyPanel .big { font-size: 24px; }
+  #zonePanel { left: 24px; top: 46px; padding: 4px 14px 6px; display: none; max-width: 340px; }
+  #zonePanel.on { display: block; }
+  #zoneLine { font-size: 13px; font-weight: bold; letter-spacing: 1px; margin-top: 2px; }
+  #zoneLine.done { color: #7ad08a; text-shadow: 0 0 8px rgba(80,200,110,0.6); }
+  .charges { font-size: 16px; font-weight: bold; margin-left: 12px; opacity: 0.9; display: none; }
+  .charges.on { display: inline; }
+
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  /* white with a dark outline, so it reads on any background and never looks like the amber guide markers */
+  #crosshair { z-index: 5; }
+  #crosshair i { position: absolute; background: #fff; outline: 1px solid rgba(0,0,0,0.85); box-shadow: 0 0 3px rgba(0,0,0,0.9); }
+  #crosshair .t { width: 2px; height: 10px; left: -1px; }
+  #crosshair .b { width: 2px; height: 10px; left: -1px; }
+  #crosshair .l { height: 2px; width: 10px; top: -1px; }
+  #crosshair .r { height: 2px; width: 10px; top: -1px; }
+  #crosshair .d { width: 3px; height: 3px; left: -1.5px; top: -1.5px; border-radius: 50%; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; left: 12px; top: 0; width: 2px; height: 26px; background: #fff; transform: rotate(45deg); box-shadow: 0 0 3px #000; }
+  #hitmarker::after { transform: rotate(-45deg); }
+  #hitmarker.head::before, #hitmarker.head::after { background: #ff3b2f; }
+
+  #damage { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(160,0,0,0) 40%, rgba(170,0,0,0.75) 100%); opacity: 0; }
+  #dmgdirs { position: absolute; left: 50%; top: 50%; }
+  .dmgdir { position: absolute; left: -60px; top: -170px; width: 120px; height: 40px; transform-origin: 60px 170px;
+            background: radial-gradient(ellipse at 50% 100%, rgba(255,30,20,0.85), rgba(255,30,20,0) 70%); border-radius: 50% 50% 0 0; }
+  #nadewarns { position: absolute; left: 50%; top: 50%; }
+  .nadewarn { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%;
+              background: rgba(200,20,10,0.75); border: 2px solid #ffcf70; box-shadow: 0 0 12px rgba(255,60,20,0.9);
+              color: #fff; font: bold 22px "Arial Black", sans-serif; text-align: center; line-height: 32px; animation: pulse 0.4s infinite; }
+  #laserwarns { position: absolute; left: 50%; top: 50%; }
+  .laserwarn { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
+               border: 2px solid #ff3020; box-shadow: 0 0 14px rgba(255,30,10,0.9); color: #ff5040;
+               font: bold 24px Verdana, sans-serif; text-align: center; line-height: 30px; animation: pulse 0.25s infinite; }
+  #intelwarns { position: absolute; left: 50%; top: 50%; }
+  .intelwarn { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%;
+               border: 2px solid #7cff8a; box-shadow: 0 0 12px rgba(80,255,110,0.7); color: #9cffa8;
+               font: bold 16px Verdana, sans-serif; text-align: center; line-height: 26px; animation: pulse 0.9s infinite; }
+  #lift { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); display: none; text-align: center; padding: 6px 14px 8px; }
+  #lift .floors { display: flex; gap: 5px; justify-content: center; margin: 5px 0; }
+  #lift .floors i { font-style: normal; font-weight: bold; font-size: 15px; width: 28px; line-height: 26px; border-radius: 50%;
+                    border: 2px solid rgba(255,180,60,0.25); opacity: 0.6; }
+  #lift .floors i.cur { background: rgba(255,180,60,0.85); color: #1a1000; opacity: 1; text-shadow: none; }
+  #lift .floors i.tgt { border-color: var(--amber); opacity: 1; }
+  /* a tall building: the floor buttons wrap into a grid, ground at the bottom left like a real lift panel */
+  #lift.tall .floors { flex-wrap: wrap-reverse; max-width: 352px; margin: 5px auto; gap: 3px; }
+  #lift.tall .floors i { width: 30px; line-height: 22px; font-size: 12px; }
+  #weaponbar { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 6px; }
+  #weaponbar span { background: var(--panel); border-radius: 5px; padding: 4px 10px; font-size: 11px; letter-spacing: 1.5px; font-weight: bold;
+                    color: var(--amber); opacity: 0.55; text-shadow: 0 0 6px rgba(255,160,40,0.5); border: 1px solid transparent; white-space: nowrap; }
+  #weaponbar span b { margin-right: 6px; opacity: 0.8; }
+  #weaponbar span.none { opacity: 0.2; }
+  #weaponbar span.sel { opacity: 1; border-color: var(--amber-dim); background: rgba(40,28,8,0.6); }
+  #scope { position: absolute; inset: 0; opacity: 0; transition: opacity 0.08s;
+           background: radial-gradient(circle at center, rgba(0,0,0,0) 0, rgba(0,0,0,0) 37vh, rgba(0,0,0,0.85) 37.4vh, #000 39vh); }
+  #scope i { position: absolute; background: rgba(0,0,0,0.9); }
+  #scope .h { left: calc(50% - 37vh); width: 74vh; top: 50%; height: 2px; margin-top: -1px; }
+  #scope .v { top: 13vh; height: 74vh; left: 50%; width: 2px; margin-left: -1px; }
+  #scope .dot { left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff2a1a; box-shadow: 0 0 4px #ff2a1a; }
+  .nade { font-size: 20px; font-weight: bold; margin-left: 14px; opacity: 0.9; }
+  .nade::before { content: "\25C6 "; font-size: 15px; }
+  .nade.empty, .empty > .nade { opacity: 0.35; }
+  #message { position: absolute; left: 0; right: 0; top: 62%; text-align: center; color: var(--amber); font-size: 18px; font-weight: bold; text-shadow: 0 0 6px #000; opacity: 0; transition: opacity 0.3s; }
+
+  .screen { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+            background: radial-gradient(ellipse at center, rgba(0,0,0,0.55), rgba(0,0,0,0.9)); color: #ddd; text-align: center; cursor: pointer; }
+  .screen.on { display: flex; }
+  .screen h1 { font-family: "Arial Black", Impact, sans-serif; font-size: 96px; letter-spacing: 18px; margin: 0; color: var(--amber); text-shadow: 0 0 24px rgba(255,140,30,0.6), 0 4px 0 #3a2000; }
+  .screen h2 { font-family: "Arial Black", Impact, sans-serif; font-size: 52px; letter-spacing: 8px; margin: 0 0 12px; color: var(--amber); }
+  .screen .sub { font-size: 14px; letter-spacing: 6px; color: #aaa; margin-bottom: 40px; }
+  .screen .go { font-size: 20px; font-weight: bold; color: #fff; animation: pulse 1.4s infinite; margin-top: 36px; }
+  .screen table { margin: 0 auto; font-size: 15px; border-spacing: 22px 6px; color: #ccc; text-align: left; }
+  .screen table td:first-child { color: #888; letter-spacing: 2px; }
+  #difficulty { display: flex; gap: 10px; margin: 0 0 28px; }
+  #difficulty span { padding: 7px 18px; border: 2px solid #555; border-radius: 6px; color: #888; font-weight: bold; letter-spacing: 3px; font-size: 14px; }
+  #difficulty span:hover { border-color: #aaa; color: #ccc; }
+  #worlds { display: flex; gap: 14px; margin: 0 0 16px; }
+  #worlds span { padding: 9px 22px 7px; border: 2px solid #555; border-radius: 6px; color: #888; font-weight: bold; letter-spacing: 4px; font-size: 16px; min-width: 190px; }
+  #worlds span small { display: block; font-size: 10px; letter-spacing: 2px; margin-top: 3px; opacity: 0.75; font-weight: normal; }
+  #worlds span:hover { border-color: #aaa; color: #ccc; }
+  #worlds span.sel { border-color: var(--amber); color: var(--amber); background: rgba(255,180,60,0.1); }
+  #weather { display: flex; gap: 8px; margin: -16px 0 24px; align-items: center; }
+  #weather > i { font-style: normal; font-size: 10px; letter-spacing: 3px; color: #777; margin-right: 4px; }
+  #weather span { padding: 4px 12px; border: 1px solid #555; border-radius: 5px; color: #888; font-weight: bold; letter-spacing: 2px; font-size: 11px; }
+  #weather span:hover { border-color: #aaa; color: #ccc; }
+  #weather span.sel { border-color: var(--amber); color: var(--amber); background: rgba(255,180,60,0.1); }
+  #difficulty span.sel { border-color: var(--amber); color: var(--amber); background: rgba(255,180,60,0.1); }
+  .volBox { display: flex; gap: 18px; margin: 0 0 22px; padding: 8px 16px; border: 1px solid #444; border-radius: 6px; background: rgba(0,0,0,0.35); }
+  .volBox label { display: flex; flex-direction: column; align-items: center; font-size: 10px; letter-spacing: 2px; color: #999; gap: 4px; cursor: default; }
+  .volBox label b { color: var(--amber); font-weight: bold; }
+  .volBox input[type=range] { width: 110px; accent-color: var(--amber); cursor: pointer; }
+  .hint { font-size: 12px; color: #777; letter-spacing: 2px; margin-top: 10px; }
+  /* the help page (F1): a reading panel over everything, its own scroll, a contents column on the left */
+  #help { position: fixed; inset: 0; z-index: 40; display: none; background: radial-gradient(ellipse at 30% 20%, #17130c, #070605 70%); color: #d8d2c4; cursor: default; }
+  #help.on { display: flex; justify-content: center; }
+  #help .hwrap { display: flex; width: min(1080px, 100vw); height: 100vh; }
+  #help nav { flex: 0 0 210px; padding: 34px 18px 24px 22px; border-right: 1px solid #3a3326; display: flex; flex-direction: column; gap: 2px; }
+  #help nav .ttl { font-family: "Arial Black", Impact, sans-serif; color: var(--amber); font-size: 17px; letter-spacing: 3px; margin-bottom: 18px; white-space: nowrap; }
+  #help nav a { color: #b8b0a0; text-decoration: none; font-size: 13px; letter-spacing: 1.5px; padding: 7px 10px; border-radius: 5px; cursor: pointer; }
+  #help nav a:hover { color: var(--amber); background: rgba(255,180,60,0.08); }
+  #help nav a.cur { color: #1a1206; background: var(--amber); font-weight: bold; }
+  #help nav a.close { margin-top: auto; text-align: center; border: 2px solid #777; color: #ddd; font-weight: bold; letter-spacing: 3px; background: none; }
+  #help nav a.close:hover { border-color: var(--amber); color: var(--amber); }
+  #help .hbody { flex: 1; overflow-y: auto; padding: 30px 40px 80px; text-align: left; scrollbar-color: #5a4a2a transparent; }
+  #help section { max-width: 760px; margin-bottom: 44px; scroll-margin-top: 20px; }
+  #help h3 { font-family: "Arial Black", Impact, sans-serif; color: var(--amber); font-size: 24px; letter-spacing: 3px; margin: 0 0 6px; }
+  #help h4 { color: #f0e6d0; font-size: 13px; letter-spacing: 2.5px; margin: 22px 0 6px; text-transform: uppercase; }
+  #help p, #help li { font-size: 14.5px; line-height: 1.6; color: #cfc8b8; }
+  #help p { margin: 6px 0 10px; }
+  #help ul { margin: 4px 0 10px; padding-left: 20px; }
+  #help li { margin: 4px 0; }
+  #help b { color: #f4ead4; }
+  #help .lead { font-size: 15.5px; color: #e4dccb; }
+  #help kbd { display: inline-block; min-width: 18px; padding: 0 7px; margin: 1px; border: 1px solid #6a5a3a; border-bottom-width: 2px; border-radius: 4px;
+              background: #1e1a12; color: var(--amber); font: bold 12px/1.6 Verdana, sans-serif; text-align: center; white-space: nowrap; }
+  #help table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; }
+  #help td { padding: 6px 10px; border-bottom: 1px solid #2c2720; font-size: 14px; line-height: 1.5; color: #cfc8b8; vertical-align: top; }
+  #help td:first-child { width: 210px; }
+  #help .tip { border-left: 3px solid var(--amber); background: rgba(255,180,60,0.07); padding: 8px 14px; border-radius: 0 6px 6px 0; margin: 12px 0; font-size: 14.5px; line-height: 1.6; }
+  #help .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 12px; }
+  #help .card { border: 1px solid #3a3326; border-radius: 8px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
+  #help .card > b { display: block; color: var(--amber); letter-spacing: 1.5px; font-size: 12.5px; margin-bottom: 4px; }
+  #help .card span { font-size: 13px; line-height: 1.5; color: #bdb6a6; }
+  @media (max-width: 720px) { #help nav { display: none; } #help .hbody { padding: 20px 16px 60px; } }
+  #objPanel { left: 50%; top: 16px; transform: translateX(-50%); text-align: center; padding: 5px 18px 7px; display: none; min-width: 300px; }
+  #objPanel.on { display: block; }
+  #objPanel .lbl { font-size: 10px; }
+  #objLine { font-size: 15px; font-weight: bold; letter-spacing: 2px; margin-top: 2px; }
+  #objClock { font-family: "Arial Black", Verdana, sans-serif; font-size: 22px; line-height: 1.1; }
+  #objClock.low { color: #ff4a3a; text-shadow: 0 0 10px rgba(255,40,30,0.8); animation: pulse 0.8s infinite; }
+  #objPanel.alarm .lbl#objRing { color: #ff4a3a; }
+  #prompt { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); text-align: center; white-space: nowrap; color: #fff; font-weight: bold;
+            letter-spacing: 2px; font-size: 15px; text-shadow: 0 0 6px #000; display: none; }
+  #prompt .bar { width: 220px; height: 6px; margin: 8px auto 0; background: rgba(255,255,255,0.2); border-radius: 3px; overflow: hidden; }
+  #prompt .bar i { display: block; height: 100%; width: 0; background: var(--amber); }
+  /* waypoints: on the spot itself when it's in view, an arrow at the screen edge (pointing the way to turn) when not */
+  .wp { position: absolute; left: 0; top: 0; display: none; pointer-events: none; --c: var(--amber); --g: rgba(255,180,60,0.75); }
+  .wp.zone { --c: #7ad0ff; --g: rgba(100,200,255,0.7); }
+  .wp .pin { position: absolute; left: -9px; top: -27px; width: 14px; height: 14px; border: 2px solid var(--c); background: rgba(0,0,0,0.3);
+             transform: rotate(45deg); box-shadow: 0 0 10px var(--g); }
+  .wp .pin::after { content: ""; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; background: var(--c); }
+  .wp .arrow { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; background: var(--c);
+               clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%); filter: drop-shadow(0 0 4px var(--g)); }
+  .wp span { position: absolute; left: 0; top: 2px; transform: translateX(-50%); white-space: nowrap; color: var(--c);
+             font: bold 12px Verdana, sans-serif; letter-spacing: 1px; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+  .wp.off span { top: 20px; }
+  .wp.off .pin, .wp:not(.off) .arrow { display: none; }
+  .medkit { font-size: 20px; font-weight: bold; margin-left: 12px; color: #7cff8a; text-shadow: 0 0 8px rgba(80,255,110,0.6); display: none; vertical-align: 6px; }
+  .medkit.on { display: inline; }
+  #modes { display: flex; gap: 10px; margin: 0 0 18px; }
+  #modes span { padding: 7px 20px; border: 2px solid #555; border-radius: 6px; color: #888; font-weight: bold; letter-spacing: 3px; font-size: 14px; }
+  #modes span small { display: block; font-size: 10px; letter-spacing: 1px; font-weight: normal; opacity: 0.75; margin-top: 2px; }
+  #modes span:hover { border-color: #aaa; color: #ccc; }
+  #modes span.sel { border-color: var(--amber); color: var(--amber); background: rgba(255,180,60,0.1); }
+  #objStep { font-size: 12px; letter-spacing: 1.5px; margin-top: 4px; color: #fff; opacity: 0.92; text-shadow: 0 0 6px #000; }
+  #objStep b { color: var(--amber); margin-right: 6px; }
+  #briefing { left: 50%; top: 92px; transform: translateX(-50%); width: min(620px, 92vw); padding: 14px 22px 12px; display: none;
+              background: rgba(8,8,6,0.9); border: 1px solid var(--amber-dim); max-height: calc(100vh - 200px); overflow-y: auto; color: #e8e2d4; text-shadow: none; }
+  #briefing.on { display: block; }
+  .brief .bname { font-family: "Arial Black", Verdana, sans-serif; color: var(--amber); font-size: 20px; letter-spacing: 3px; }
+  .brief .bstory { font-size: 14px; line-height: 1.5; margin: 6px 0 8px; color: #cfc8b8; }
+  .brief ol { margin: 0; padding-left: 22px; font-size: 15px; line-height: 1.5; text-align: left; }
+  .brief li { margin: 3px 0; opacity: 0.6; }
+  .brief li.cur { opacity: 1; color: #fff; }
+  .brief li.cur::marker { color: var(--amber); font-weight: bold; }
+  .brief li.done { opacity: 0.4; text-decoration: line-through; }
+  .brief .brules { font-size: 13px; line-height: 1.55; margin-top: 8px; color: #a9a294; text-align: left; }
+  .brief .brules b { color: var(--amber); font-weight: bold; }
+  #briefing .bshort, #briefing.compact .bfull { display: none; }
+  #briefing.compact .bshort { display: block; }
+  #briefing.compact { width: min(520px, 90vw); padding: 14px 24px 12px; background: rgba(8,8,6,0.82); }
+  .brief .bnow { font-size: 17px; line-height: 1.45; margin: 8px 0 4px; color: #fff; }
+  .brief .bfoot { font-size: 10.5px; letter-spacing: 2px; margin-top: 8px; color: var(--amber); opacity: 0.8; }
+  #briefTab { position: absolute; left: 24px; top: 20px; font-size: 10.5px; letter-spacing: 2px; color: var(--amber); opacity: 0.7; text-shadow: 0 0 4px #000; }
+  #loadout { cursor: default; }
+  #loadout .sub { margin-bottom: 18px; letter-spacing: 3px; }
+  #loadoutKeys { display: flex; gap: 8px; margin-bottom: 22px; }
+  #loadoutKeys .lk { width: 84px; padding: 8px 0 7px; border: 2px solid #444; border-radius: 6px; cursor: pointer; color: #777; }
+  #loadoutKeys .lk b { display: block; font-size: 22px; color: #999; }
+  #loadoutKeys .lk span { font-size: 10px; letter-spacing: 1.5px; font-weight: bold; }
+  #loadoutKeys .lk.full { color: var(--amber); border-color: #6a5020; }
+  #loadoutKeys .lk.full b { color: #fff; }
+  #loadoutKeys .lk.sel { border-color: var(--amber); background: rgba(255,180,60,0.15); }
+  #loadoutKeys .lk:hover { border-color: #aaa; }
+  #loadoutGuns { display: grid; grid-template-columns: repeat(auto-fill, 180px); gap: 10px; width: min(960px, 92vw); justify-content: center; }
+  #loadoutGuns .lg { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border: 2px solid #444; border-radius: 6px;
+                     background: rgba(8,8,6,0.6); cursor: pointer; }
+  #loadoutGuns .lg:hover { border-color: #aaa; }
+  #loadoutGuns .lg i { font-style: normal; font-size: 22px; font-weight: bold; width: 26px; text-align: center; color: #fff; }
+  #loadoutGuns .lg.nokey i { color: #555; }
+  #loadoutGuns .lg b { display: block; font-size: 12px; letter-spacing: 1px; color: #ddd; }
+  #loadoutGuns .lg small { font-size: 11px; color: #888; }
+  #loadoutGuns .lg.cur b { color: var(--amber); }
+  #loadoutGuns .lg.sel { border-color: var(--amber); background: rgba(255,180,60,0.15); }
+  #loadout .hint { margin-top: 22px; font-size: 12px; letter-spacing: 2px; color: #999; }
+  #loadout .btn { margin-top: 14px; display: inline-block; }
+  #pauseBrief { width: min(640px, 92vw); text-align: left; background: rgba(8,8,6,0.6); border: 1px solid #444; border-radius: 8px; padding: 12px 20px; margin: 0 0 18px; }
+  #pauseBrief:empty { display: none; }
+  #menuBrief { max-width: 620px; font-size: 13px; line-height: 1.5; color: #bbb; margin: -6px 0 18px; min-height: 20px; }
+  #menuBrief b { color: var(--amber); letter-spacing: 2px; }
+  .btn { display: inline-block; margin: 18px 8px 0; padding: 8px 22px; border: 2px solid #777; border-radius: 6px; color: #ddd; font-weight: bold;
+         letter-spacing: 3px; font-size: 14px; cursor: pointer; }
+  #mapHelp { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: none; padding: 8px 16px; border-radius: 6px;
+             background: rgba(8,8,6,0.7); border: 1px solid #555; color: #ccc; font-size: 12px; letter-spacing: 1.5px; white-space: nowrap; pointer-events: none; z-index: 20; }
+  #mapHelp.on { display: block; }
+  #mapHelp b { color: var(--amber); }
+  body.mapview canvas { cursor: grab; }
+  body.mapview canvas:active { cursor: grabbing; }
+  .btn:hover { border-color: var(--amber); color: var(--amber); background: rgba(255,180,60,0.1); }
+  #radio { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); width: min(720px, 90vw); text-align: center;
+           font-size: 15px; line-height: 1.45; color: #e8f0e0; text-shadow: 0 0 4px #000, 0 0 8px #000; display: none;
+           background: rgba(10,14,10,0.55); border-radius: 6px; padding: 6px 14px 8px; border-left: 3px solid #7cff8a; }
+  #radio.on { display: block; }
+  #radio.ow { border-left-color: #8ec2ff; }
+  #radio b { display: block; font-size: 10.5px; letter-spacing: 2.5px; color: #7cff8a; margin-bottom: 2px; }
+  #radio.ow b { color: #8ec2ff; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+</style>
+  <script type="module" crossorigin src="./assets/index-Bwf-BkLc.js"></script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
+  <div id="hitmarker"></div>
+  <div id="damage"></div>
+  <div id="dmgdirs"></div>
+  <div id="scope"><i class="h"></i><i class="v"></i><i class="dot"></i></div>
+  <div id="nadewarns"></div>
+  <div id="laserwarns"></div>
+  <div id="intelwarns"></div>
+  <div class="wp obj" id="wpObj"><i class="pin"></i><i class="arrow"></i><span></span></div>
+  <div class="wp zone" id="wpZone"><i class="pin"></i><i class="arrow"></i><span></span></div>
+  <div class="panel" id="objPanel"><div class="lbl" id="objRing">OUTER PERIMETER</div><div id="objLine">COMPUTER CENTER &middot; 140 M</div><div id="objClock">9:00</div><div id="objStep"></div></div>
+  <div class="panel brief" id="briefing"></div>
+  <div id="briefTab">TAB &mdash; BRIEFING</div>
+  <div id="prompt"><span id="promptText">HOLD E</span><div class="bar"><i id="promptBar"></i></div></div>
+  <div class="panel" id="lift"></div>
+  <div id="weaponbar"></div>
+  <div id="message"></div>
+  <div id="radio"></div>
+  <div class="panel" id="healthPanel"><div class="lbl">HEALTH</div><div><span class="big" id="health">100</span><span class="medkit" id="medkit" title="spare medkit: H">&#10010; H</span></div></div>
+  <div class="panel" id="ammoPanel"><div class="lbl" id="weaponName">ASSAULT RIFLE</div><div><span class="big" id="mag">30</span><span class="small" id="reserve">120</span><span class="nade" id="nades">2</span><span class="charges" id="charges" title="demolition charges: V">C4 1</span></div></div>
+  <div class="panel" id="zonePanel"><div class="lbl" id="zoneCount">ZONES 0/12</div><div id="zoneLine"></div></div>
+  <div class="panel" id="enemyPanel"><div class="lbl">HOSTILES</div><div class="big" id="enemies">10</div></div>
+</div>
+
+<div class="screen on" id="menu">
+  <h1>DEPOT</h1>
+  <div class="sub" id="menuSub">CLEAR THE COMPOUND</div>
+  <div id="modes"><span data-m="mission">MISSION<small>REACH THE OBJECTIVE</small></span><span data-m="classic">CLASSIC<small>CLEAR THE MAP</small></span></div>
+  <div id="worlds"><span data-w="depot">DEPOT<small>NIGHT · INDUSTRIAL · TOWERS</small></span><span data-w="town">OLD TOWN<small>DUSK · STREETS &amp; HIGH-RISES</small></span><span data-w="metro">METROPOLIS<small>DUSK · RIVER CITY · SKYSCRAPERS</small></span></div>
+  <div id="menuBrief"></div>
+  <div id="difficulty"><span data-d="easy">EASY</span><span data-d="normal">NORMAL</span><span data-d="hard">HARD</span></div>
+  <div id="weather"><i>WEATHER</i><span data-wx="dynamic">CHANGING</span><span data-wx="clear">CLEAR</span><span data-wx="rain">RAIN</span><span data-wx="snow">SNOW</span></div>
+  <div class="volBox"></div>
+  <div><span class="btn helpBtn">HOW TO PLAY &nbsp;[F1]</span></div>
+  <div class="go">CLICK OR PRESS ENTER TO DEPLOY</div>
+  <div class="hint">TAB MODE &nbsp;&middot;&nbsp; &uarr; &darr; WORLD &nbsp;&middot;&nbsp; &larr; &rarr; DIFFICULTY</div>
+</div>
+
+<div id="help">
+ <div class="hwrap">
+  <nav>
+   <div class="ttl">HOW TO PLAY</div>
+   <a data-sec="h-start" class="cur">Getting started</a>
+   <a data-sec="h-controls">Controls</a>
+   <a data-sec="h-weapons">Weapons &amp; gear</a>
+   <a data-sec="h-enemies">Enemies</a>
+   <a data-sec="h-world">The world</a>
+   <a data-sec="h-rides">Rides &amp; vehicles</a>
+   <a data-sec="h-tips">Tips</a>
+   <a class="close" id="helpClose">BACK &nbsp;[ESC]</a>
+  </nav>
+  <div class="hbody">
+
+   <section id="h-start">
+    <h3>GETTING STARTED</h3>
+    <p class="lead">DEPOT is a retro first-person shooter. Pick a mode, a world and a difficulty on the title screen, then
+     click or press <kbd>Enter</kbd> to deploy. <kbd>Esc</kbd> pauses the game.</p>
+    <h4>Two ways to play</h4>
+    <div class="cards">
+     <div class="card"><b>MISSION</b><span>You start alone at the edge of the map with a clock running. Fight in through
+      rings of guards to the objective, hold <kbd>E</kbd> to do the job (plant the charge or break the lock), then get out.</span></div>
+     <div class="card"><b>CLASSIC</b><span>Every hostile is on the map from the start. The round is won when the last one is
+      down. HOSTILES (top right) shows how many are left.</span></div>
+    </div>
+    <h4>Three worlds</h4>
+    <div class="cards">
+     <div class="card"><b>DEPOT</b><span>An industrial site at night: a warehouse, offices, a container yard and office towers.</span></div>
+     <div class="card"><b>OLD TOWN</b><span>A sun-baked town at dusk: alleys, a market plaza, rooftops and a new quarter.</span></div>
+     <div class="card"><b>METROPOLIS</b><span>A river city at dusk: skyscrapers, shops, bridges, a metro station. It also has
+      the <b>roller coaster</b>.</span></div>
+    </div>
+    <p>Every world has <b>planes</b> to fly and a <b>motorcycle</b> with jump ramps (see Rides &amp; vehicles).</p>
+    <h4>Title screen keys</h4>
+    <table>
+     <tr><td><kbd>Tab</kbd></td><td>Switch between MISSION and CLASSIC</td></tr>
+     <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Choose the world</td></tr>
+     <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Choose the difficulty (Easy / Normal / Hard)</td></tr>
+     <tr><td><kbd>Enter</kbd> or click</td><td>Deploy</td></tr>
+     <tr><td><kbd>F1</kbd></td><td>Open this help page (from the title screen, the pause screen or in game)</td></tr>
+    </table>
+    <p>Difficulty changes how well enemies shoot, how much damage they do, how fast they react and how much the pickups
+     give. In missions it also sets the time limit (12 / 9 / 7 minutes) and how many guards there are.</p>
+   </section>
+
+   <section id="h-controls">
+    <h3>CONTROLS</h3>
+    <p>You can play with mouse and keyboard, or with the keyboard only. Switch between them whenever you like.</p>
+    <h4>Moving</h4>
+    <table>
+     <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Move</td></tr>
+     <tr><td>Mouse, or <kbd>&larr;</kbd> <kbd>&rarr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Look around</td></tr>
+     <tr><td><kbd>Shift</kbd></td><td>Sprint (holding <kbd>W</kbd> for about 2 seconds also breaks into a run)</td></tr>
+     <tr><td><kbd>Space</kbd></td><td>Jump. In water: climb out onto a quay, step or barge in front of you</td></tr>
+     <tr><td><kbd>C</kbd> / <kbd>Left Ctrl</kbd></td><td>Crouch (steadier aim, harder to hit)</td></tr>
+     <tr><td><kbd>T</kbd> / <kbd>B</kbd></td><td>Elevator up / down a floor (inside the cab)</td></tr>
+    </table>
+    <h4>Fighting</h4>
+    <table>
+     <tr><td>Left click, <kbd>F</kbd> or <kbd>Enter</kbd></td><td>Fire (hold for full auto)</td></tr>
+     <tr><td>Right click or <kbd>X</kbd></td><td>Aim down the sights (the scope on sniper rifles)</td></tr>
+     <tr><td><kbd>R</kbd></td><td>Reload</td></tr>
+     <tr><td><kbd>1</kbd>&ndash;<kbd>9</kbd>, mouse wheel, <kbd>E</kbd></td><td>Switch weapon</td></tr>
+     <tr><td><kbd>I</kbd></td><td>Loadout: choose which gun goes on which number key</td></tr>
+     <tr><td><kbd>G</kbd></td><td>Throw a grenade</td></tr>
+     <tr><td><kbd>V</kbd></td><td>Plant a demolition charge (at the foot of a building it brings the whole building down)</td></tr>
+     <tr><td><kbd>H</kbd></td><td>Use your spare medkit</td></tr>
+    </table>
+    <h4>Using things</h4>
+    <table>
+     <tr><td><kbd>E</kbd></td><td>Open or close a door. Get in the roller coaster, a plane or on the motorcycle</td></tr>
+     <tr><td><kbd>E</kbd> (hold)</td><td>The mission objective: plant the charge or break the lock</td></tr>
+     <tr><td><kbd>J</kbd></td><td>Call the guide light, which leads you towards the goal (missions)</td></tr>
+     <tr><td><kbd>Tab</kbd></td><td>Mission briefing: what to do, step by step</td></tr>
+    </table>
+    <h4>View &amp; settings</h4>
+    <table>
+     <tr><td><kbd>P</kbd></td><td>First-person / over-the-shoulder view (in a plane or on the bike: chase camera / cockpit)</td></tr>
+     <tr><td><kbd>&minus;</kbd> / <kbd>=</kbd></td><td>Look sensitivity down / up</td></tr>
+     <tr><td><kbd>Q</kbd></td><td>Graphics quality HIGH / LOW</td></tr>
+     <tr><td><kbd>L</kbd></td><td>Frame-rate cap: 60 fps / match the display</td></tr>
+     <tr><td><kbd>O</kbd></td><td>Line-drawing view</td></tr>
+     <tr><td><kbd>Esc</kbd></td><td>Pause. On the pause screen: <kbd>V</kbd> map view, <kbd>M</kbd> quit to the title screen</td></tr>
+    </table>
+    <p>The title and pause screens have volume sliders for master, effects, ambience and the radio. Your settings are saved.</p>
+   </section>
+
+   <section id="h-weapons">
+    <h3>WEAPONS &amp; GEAR</h3>
+    <p>You start with a <b>pistol</b>, an <b>assault rifle</b> and a <b>heavy crossbow</b>. Other guns lie around the map
+     (a slowly turning gun with a soft glow), and soldiers drop theirs when they die.</p>
+    <div class="cards">
+     <div class="card"><b>PISTOL &middot; MAGNUM</b><span>Accurate sidearms. The magnum hits hard but fires slowly.</span></div>
+     <div class="card"><b>RIFLES &middot; SMG</b><span>Assault rifle (full auto), burst rifle, and an SMG that's deadly up close.</span></div>
+     <div class="card"><b>SHOTGUNS</b><span>Pump or semi-auto. Devastating up close, useless far away.</span></div>
+     <div class="card"><b>SNIPER &middot; DMR</b><span>Aim with right click or <kbd>X</kbd>. Wildly inaccurate from the hip.</span></div>
+     <div class="card"><b>HEAVY CROSSBOW</b><span>Nearly silent. A bolt goes through the soldier it kills into the next one.</span></div>
+     <div class="card"><b>MINIGUN &middot; LMG</b><span>The minigun spins up, then fires 20 rounds a second.</span></div>
+     <div class="card"><b>RAIL GUN</b><span>Hold to charge. The slug goes through every wall and body in its path. Built for armour.</span></div>
+     <div class="card"><b>ROCKETS &middot; GRENADE LAUNCHER</b><span>Big blasts that also hurt you if you're too close.</span></div>
+    </div>
+    <ul>
+     <li><b>Ammo boxes</b> top up your guns. Coloured bands on a dropped box show which gun it's for.</li>
+     <li><b>Grenades</b> (<kbd>G</kbd>) bounce and go off after about 2.4 seconds. You carry up to 5.</li>
+     <li><b>Health packs</b> heal you. If you pick one up at full health, you keep it as a spare medkit for <kbd>H</kbd>.</li>
+     <li><b>Demolition charges</b> (<kbd>V</kbd>) go off 6 seconds after you plant them.</li>
+     <li><b>Red barrels</b> explode after two hits and set off any barrels nearby.</li>
+    </ul>
+   </section>
+
+   <section id="h-enemies">
+    <h3>ENEMIES</h3>
+    <div class="cards">
+     <div class="card"><b>RIFLEMAN</b><span>Helmet and goggles. Runs to cover, peeks out to fire bursts, flanks you with his squad.</span></div>
+     <div class="card"><b>SCOUT</b><span>Tan, baseball cap, SMG. Fast and fragile. Rushes you.</span></div>
+     <div class="card"><b>HEAVY GUNNER</b><span>Black armour, red visor. Walks straight at you firing long bursts. Headshots do less.</span></div>
+     <div class="card"><b>SNIPER</b><span>Ghillie suit. A beep, a red laser and a scope glint warn you before each shot.</span></div>
+     <div class="card"><b>GRENADIER</b><span>Orange vest, gas mask. Throws grenades. A red <b>!</b> marker shows where they land.</span></div>
+     <div class="card"><b>SENTRY</b><span>Red cap, no armour. One hit takes him down.</span></div>
+     <div class="card"><b>GUARD DOGS</b><span>They bark to bring the guards, outrun you and bite.</span></div>
+     <div class="card"><b>PROTECTOR DRONES</b><span>Stay out of their searchlight beam. They can put a shield around a guard.</span></div>
+     <div class="card"><b>ROBOT GUARDS</b><span>Small tracked turrets. Shoot off their parts. The battery vent at the back is the weak spot.</span></div>
+     <div class="card"><b>THE WAR MACHINE</b><span>A five-metre walker. Only the core kills it; the glowing reactor on its back takes double damage.</span></div>
+    </div>
+    <p>Guards take cover when shot at, and shaken guards may run or surrender. In missions the <b>alarm</b> goes off when
+     a guard keeps you in sight for about 4 seconds. Then reinforcements come.</p>
+    <div class="tip"><b>Civilians are not targets.</b> Townspeople in bright everyday clothes stroll about and flee from
+     gunfire. If you kill too many (4 on Easy, 3 on Normal, 2 on Hard), you are relieved of duty and lose the round.</div>
+   </section>
+
+   <section id="h-world">
+    <h3>THE WORLD</h3>
+    <ul>
+     <li><b>Buildings</b> have stairs, elevators (<kbd>T</kbd> / <kbd>B</kbd> inside the cab) and roofs you can reach.
+      Some walls can be blown through.</li>
+     <li><b>Underground:</b> tunnels, cellars and a metro station lie under the streets. Guards follow you down.</li>
+     <li><b>Flip fields:</b> big purple canopies. Walk under one and gravity turns upside down, so you walk on the ceiling.
+      Each one hides a weapon cache.</li>
+     <li><b>The disco sphere</b> (Depot): stand in the light under it to float up inside. Crouch on the hatch to drop out.</li>
+     <li><b>Disco virus:</b> shoot one of the small hovering mirror balls and every guard nearby starts dancing for 14 seconds.</li>
+     <li><b>Swimming</b> (Metropolis): jump in the river to swim. The current carries you east. Press <kbd>Space</kbd> at a quay to climb out.</li>
+     <li><b>Weather</b> changes during the round (rain, snow, thunder), or you can pick one on the title screen.</li>
+    </ul>
+   </section>
+
+   <section id="h-rides">
+    <h3>RIDES &amp; VEHICLES</h3>
+    <p class="lead">Every world has <b>planes</b> and a <b>motorcycle</b> with jump ramps. <b>METROPOLIS</b> also has the
+     roller coaster. All of them work in either mode.</p>
+    <h4>The Skyline Coaster</h4>
+    <p>A big red steel roller coaster over the river, with a 28 m lift hill, a drop over the West Bridge, a vertical loop
+     and two crossings of the Central Avenue bridge.</p>
+    <ul>
+     <li><b>Where:</b> the station is a jetty off the <b>north quay</b>, just west of Central Avenue. Take the stairs down
+      from the riverside street at the SKYLINE COASTER sign.</li>
+     <li><b>Get on:</b> walk onto the jetty next to the train and press <kbd>E</kbd>.</li>
+     <li><b>The ride:</b> about 30 seconds. Look around freely with the mouse. You can still shoot.</li>
+     <li><b>Get off:</b> the train brakes back into the station and you step off onto the jetty.</li>
+    </ul>
+    <h4>The planes</h4>
+    <p>Small single-engine planes, each parked at the start of a straight, clear runway (look for the white paint on the
+     ground):</p>
+    <ul>
+     <li><b>Metropolis:</b> three: the south end of <b>Central Avenue</b> and of the <b>avenue east of it</b> (both facing
+      north), and the north end of the <b>easternmost avenue</b> (facing south).</li>
+     <li><b>Depot</b> and <b>Old Town:</b> two each, out on the open ground round the edge of the map.</li>
+    </ul>
+    <table>
+     <tr><td><kbd>E</kbd></td><td>Get in (standing next to the plane). Get out once you've landed and stopped</td></tr>
+     <tr><td><kbd>W</kbd> / <kbd>S</kbd></td><td>Throttle up / down</td></tr>
+     <tr><td>Mouse up / down, <kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Nose up / down</td></tr>
+     <tr><td>Mouse sideways, <kbd>A</kbd> <kbd>D</kbd>, <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Roll (bank) left / right. A banked plane turns. On the ground this steers</td></tr>
+     <tr><td><kbd>Space</kbd></td><td>Wheel brakes (on the ground). In the air: level the wings now</td></tr>
+     <tr><td><kbd>P</kbd></td><td>Chase camera / cockpit view</td></tr>
+    </table>
+    <ul>
+     <li><b>Take off:</b> push the throttle to full (hold <kbd>W</kbd>). At about 60&nbsp;km/h the gauge says PULL UP:
+      lift the nose and you're flying.</li>
+     <li><b>Fly:</b> below about 60&nbsp;km/h the plane stalls and drops its nose. Keep your speed up. Fly too high or near the
+      edge of the map and the plane turns back on its own.</li>
+     <li><b>Instruments:</b> a horizon line with pitch marks (10°, 20°, 30°), a compass tape, speed and height (with
+      climb rate), a PULL UP warning when the ground is close, and a small map with your plane on it.</li>
+     <li><b>Lost?</b> Let go of the mouse and keys: after a moment the plane levels its wings and its nose by itself.
+      Hold <kbd>Space</kbd> to level faster.</li>
+     <li><b>Land:</b> throttle right back, descend gently with the wings level and the nose up a little, then touch down on
+      a long straight street (or a big flat roof). Hold <kbd>Space</kbd> to brake, then press <kbd>E</kbd> to get out.</li>
+     <li><b>Crash</b> into anything (or come down too hard, too steep or banked, or into the river) and the plane goes up in
+      flames. You bail out and get hurt. The plane is back at its spot straight away. Bumping into something while
+      you're still rolling on the ground just stops the plane.</li>
+     <li>You can't use your guns while you fly, but the guards can still shoot at you.</li>
+    </ul>
+    <h4>The motorcycle</h4>
+    <p>One per world, parked at the start of a line of jump ramps: in Metropolis on the <b>West Avenue</b> just north of the
+     river (a big ramp waits south of the West Bridge, facing south); in the Depot and Old Town on a long open strip at the
+     edge of the map, facing north.</p>
+    <table>
+     <tr><td><kbd>E</kbd></td><td>Get on (standing next to the bike). Get off once you've slowed right down</td></tr>
+     <tr><td><kbd>W</kbd> / <kbd>S</kbd></td><td>Gas / brake (hold <kbd>S</kbd> when stopped to back up)</td></tr>
+     <tr><td><kbd>A</kbd> <kbd>D</kbd>, mouse sideways, <kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Steer (the bike leans into the turn)</td></tr>
+     <tr><td><kbd>Space</kbd></td><td>Rear brake</td></tr>
+     <tr><td><kbd>P</kbd></td><td>Chase camera / first-person view</td></tr>
+    </table>
+    <ul>
+     <li><b>Ramps:</b> a small kicker, a gap jump (take-off ramp, a gap, then a landing ramp) and a big ramp. Hit them
+      fast and straight: at full speed the big one throws you nearly 40&nbsp;m. Too slow for the gap jump and you hit the
+      back of the landing ramp.</li>
+     <li><b>Crash:</b> hit a wall, a car or the back of a ramp at speed, land very hard, or ride into the river and you come
+      off and get hurt. Slow bumps just stop you.</li>
+     <li>No guns while you ride, but the guards can still shoot at you.</li>
+    </ul>
+   </section>
+
+   <section id="h-tips">
+    <h3>TIPS</h3>
+    <ul>
+     <li>Crouch and aim down the sights for accurate shots. Moving and jumping spread your fire.</li>
+     <li>Headshots kill most soldiers outright.</li>
+     <li>Fire from cover. Soldiers flank you if you stay in one spot too long.</li>
+     <li>Grenades flush guards out of cover. They run from a live grenade.</li>
+     <li>Lost? Press <kbd>Tab</kbd> for the briefing, <kbd>J</kbd> for the guide light, or pause and press <kbd>V</kbd> for the map.</li>
+     <li>The crossbow is nearly silent. Use it to take out guards without raising the alarm.</li>
+    </ul>
+   </section>
+
+  </div>
+ </div>
+</div>
+
+<div class="screen" id="pause">
+  <h2>PAUSED</h2>
+  <div class="brief" id="pauseBrief"></div>
+  <div class="sub" id="sens">SENSITIVITY 1.0</div>
+  <div class="volBox"></div>
+  <div class="go">CLICK OR PRESS ENTER TO RESUME</div>
+  <div><span class="btn helpBtn">HOW TO PLAY &nbsp;[F1]</span><span class="btn" id="mapBtn">MAP VIEW &nbsp;[V]</span><span class="btn" id="quitBtn">QUIT TO MAIN MENU &nbsp;[M]</span></div>
+</div>
+
+<div class="screen" id="loadout">
+  <h2>LOADOUT</h2>
+  <div class="sub">PICK A GUN, THEN PRESS 1&ndash;9 TO PUT IT ON THAT KEY</div>
+  <div id="loadoutKeys"></div>
+  <div id="loadoutGuns"></div>
+  <div class="hint">CLICK / ARROWS PICK &nbsp;&middot;&nbsp; 1&ndash;9 OR CLICK A KEY ASSIGN &nbsp;&middot;&nbsp; BACKSPACE CLEAR &nbsp;&middot;&nbsp; ENTER / DOUBLE-CLICK EQUIP &nbsp;&middot;&nbsp; I / ESC BACK</div>
+  <div><span class="btn" id="loadoutDone">BACK TO THE FIGHT &nbsp;[I]</span></div>
+</div>
+
+<div class="screen" id="end">
+  <h2 id="endTitle">MISSION COMPLETE</h2>
+  <table id="stats"></table>
+  <div class="go">CLICK OR PRESS ENTER TO PLAY AGAIN</div>
+  <div><span class="btn" id="menuBtn">MAIN MENU &nbsp;[M]</span></div>
+</div>
+
+</body>
+</html>
